@@ -43,7 +43,9 @@ typedef struct { float x, y, minx, maxx, dir, ph; int type; bool alive; } Enemy;
 typedef struct { float x, y, vx, vy, sz; int life, max; int r, g, b; float grav; bool on; } Part;
 typedef struct {
     u32 skyTop, skyBot, sun, mount, hill, cloud, grass, grassHi, dirtA, dirtB,
-        dirtBot, hazard, hazardHi, mill, roof, flower;
+        dirtBot, hazard, hazardHi, mill, roof, flower,
+        sandA, sandB, sandBot, stoneA, stoneB, stoneJ, stoneBot,
+        wall, wallSh, roofT, roofD, winC, seaTop, seaBot, wood;
 } Pal;
 enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_CLEAR, ST_GAMEOVER, ST_END };
 
@@ -53,6 +55,8 @@ enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_CLEAR, ST_GAMEOVER, ST_END };
 static int NCOL = 1100;
 static float LEVEL_W, GOAL_X;
 static float gtop[MAXCOL];
+static unsigned char gzone[MAXCOL];   // 0 costa, 1 vila, 2 aqueduto, 3 colina
+static int curZone = -1, zoneT = 0;
 static Ring rings[MAX_RINGS];
 static int nRings;
 static Enemy enemies[MAX_ENEMIES];
@@ -106,6 +110,13 @@ static float ground_at(float worldX) {
     if (c < 0) c = 0;
     if (c >= NCOL) c = NCOL - 1;
     return gtop[c];
+}
+
+static int zone_at(float wx) {
+    int c = (int)(wx / COLW);
+    if (c < 0) c = 0;
+    if (c >= NCOL) c = NCOL - 1;
+    return gzone[c];
 }
 
 // ----------------------------------------------------------------------------
@@ -264,26 +275,46 @@ static void update_parts(void) {
 static void set_palette(int a) {
     if (a == 1) {
         pal.skyTop = C2D_Color32(50, 130, 235, 255);  pal.skyBot = C2D_Color32(175, 228, 255, 255);
-        pal.sun = C2D_Color32(255, 250, 200, 255);    pal.mount = C2D_Color32(120, 160, 215, 255);
-        pal.hill = C2D_Color32(75, 175, 105, 255);    pal.cloud = C2D_Color32(255, 255, 255, 235);
+        pal.sun = C2D_Color32(255, 250, 200, 255);    pal.mount = C2D_Color32(125, 165, 215, 255);
+        pal.hill = C2D_Color32(80, 178, 100, 255);    pal.cloud = C2D_Color32(255, 255, 255, 235);
         pal.grass = C2D_Color32(60, 190, 60, 255);    pal.grassHi = C2D_Color32(95, 218, 75, 255);
         pal.dirtA = C2D_Color32(155, 102, 52, 255);   pal.dirtB = C2D_Color32(138, 90, 44, 255);
         pal.dirtBot = C2D_Color32(95, 60, 30, 255);   pal.hazard = C2D_Color32(40, 120, 220, 255);
         pal.hazardHi = C2D_Color32(150, 205, 255, 255);
         pal.mill = C2D_Color32(238, 228, 212, 255);   pal.roof = C2D_Color32(205, 60, 60, 255);
         pal.flower = C2D_Color32(255, 255, 255, 255);
+        pal.sandA = C2D_Color32(242, 220, 158, 255);  pal.sandB = C2D_Color32(228, 200, 135, 255);
+        pal.sandBot = C2D_Color32(165, 130, 82, 255);
+        pal.stoneA = C2D_Color32(228, 218, 198, 255); pal.stoneB = C2D_Color32(208, 196, 172, 255);
+        pal.stoneJ = C2D_Color32(150, 135, 110, 255); pal.stoneBot = C2D_Color32(118, 100, 80, 255);
+        pal.wall = C2D_Color32(247, 239, 224, 255);   pal.wallSh = C2D_Color32(226, 210, 186, 255);
+        pal.roofT = C2D_Color32(208, 104, 62, 255);   pal.roofD = C2D_Color32(172, 78, 48, 255);
+        pal.winC = C2D_Color32(55, 90, 150, 255);
+        pal.seaTop = C2D_Color32(75, 172, 236, 255);  pal.seaBot = C2D_Color32(30, 112, 202, 255);
+        pal.wood = C2D_Color32(125, 82, 48, 255);
     } else {
         pal.skyTop = C2D_Color32(60, 30, 115, 255);   pal.skyBot = C2D_Color32(255, 145, 65, 255);
         pal.sun = C2D_Color32(255, 225, 125, 255);    pal.mount = C2D_Color32(115, 50, 105, 255);
-        pal.hill = C2D_Color32(75, 42, 85, 255);      pal.cloud = C2D_Color32(255, 175, 125, 200);
+        pal.hill = C2D_Color32(78, 48, 88, 255);      pal.cloud = C2D_Color32(255, 175, 125, 200);
         pal.grass = C2D_Color32(110, 150, 50, 255);   pal.grassHi = C2D_Color32(145, 175, 62, 255);
         pal.dirtA = C2D_Color32(125, 72, 56, 255);    pal.dirtB = C2D_Color32(108, 62, 50, 255);
         pal.dirtBot = C2D_Color32(62, 36, 36, 255);   pal.hazard = C2D_Color32(232, 72, 20, 255);
         pal.hazardHi = C2D_Color32(255, 205, 70, 255);
         pal.mill = C2D_Color32(62, 36, 62, 255);      pal.roof = C2D_Color32(42, 22, 48, 255);
         pal.flower = C2D_Color32(255, 205, 85, 255);
+        pal.sandA = C2D_Color32(232, 178, 120, 255);  pal.sandB = C2D_Color32(212, 156, 100, 255);
+        pal.sandBot = C2D_Color32(130, 90, 72, 255);
+        pal.stoneA = C2D_Color32(214, 176, 164, 255); pal.stoneB = C2D_Color32(190, 150, 146, 255);
+        pal.stoneJ = C2D_Color32(120, 85, 98, 255);   pal.stoneBot = C2D_Color32(88, 58, 76, 255);
+        pal.wall = C2D_Color32(242, 202, 176, 255);   pal.wallSh = C2D_Color32(200, 150, 142, 255);
+        pal.roofT = C2D_Color32(172, 72, 74, 255);    pal.roofD = C2D_Color32(132, 52, 62, 255);
+        pal.winC = C2D_Color32(255, 214, 120, 255);
+        pal.seaTop = C2D_Color32(214, 112, 104, 255); pal.seaBot = C2D_Color32(110, 56, 112, 255);
+        pal.wood = C2D_Color32(100, 62, 52, 255);
     }
 }
+
+static void seg_zone(int a, int b, int z) { for (int c = a; c < b && c < MAXCOL; c++) gzone[c] = (unsigned char)z; }
 
 static void seg_flat(int a, int b, float y) { for (int c = a; c < b && c < MAXCOL; c++) gtop[c] = y; }
 static void seg_pit(int a, int b) { for (int c = a; c < b && c < MAXCOL; c++) gtop[c] = PIT; }
@@ -328,23 +359,31 @@ static void build_level(int a) {
     set_palette(a);
     NCOL = 1100;
     if (a == 1) {
-        seg_flat(0, 40, 190); seg_sine(40, 240, 190, 28, 100); seg_flat(240, 260, 190);
-        seg_pit(260, 280); seg_flat(280, 380, 190); seg_sine(380, 580, 190, 40, 200);
-        seg_flat(580, 600, 190); seg_pit(600, 616); seg_flat(616, 640, 190);
-        seg_sine(640, 720, 190, 20, 80); seg_ramp(720, 760, 190, 150); seg_pit(760, 792);
-        seg_flat(792, 900, 190); seg_sine(900, 1000, 190, 30, 100); seg_flat(1000, 1100, 190);
-        cpX[nCp++] = 50.0f; add_cp(375); add_cp(575); add_cp(800);
-        add_pad(20); add_pad(285); add_pad(625); add_pad(800);
-        add_spring(245); add_spring(520); add_spring(700);
-        add_dash(745, 120); add_dash(905, 125);
-        add_spike(340); add_spike(960); add_spike(1030); add_spike(1045);
-        int w[] = {60, 150, 330, 430, 540, 660, 830, 870, 935, 990};
-        for (int i = 0; i < 10; i++) add_enemy(w[i], 0);
-        int f[] = {100, 200, 400, 480, 650, 850, 1000};
-        for (int i = 0; i < 7; i++) add_enemy(f[i], 1);
+        // Zonas: costa -> vila -> aqueduto -> colina dos moinhos
+        seg_zone(0, 250, 0); seg_zone(250, 560, 1); seg_zone(560, 830, 2); seg_zone(830, 1100, 3);
+        seg_flat(0, 30, 190); seg_sine(30, 130, 190, 14, 50); seg_flat(130, 170, 190); seg_pit(170, 182);
+        seg_flat(182, 290, 190); seg_ramp(290, 330, 190, 160); seg_flat(330, 400, 160);
+        seg_ramp(400, 440, 160, 190); seg_flat(440, 470, 190); seg_pit(470, 486); seg_flat(486, 560, 190);
+        seg_ramp(560, 600, 190, 150); seg_flat(600, 640, 150); seg_pit(640, 660); seg_flat(660, 720, 150);
+        seg_pit(720, 736); seg_flat(736, 780, 150); seg_ramp(780, 830, 150, 190);
+        seg_sine(830, 930, 190, 28, 100); seg_sine(930, 1010, 190, 20, 80); seg_flat(1010, 1100, 190);
+        cpX[nCp++] = 50.0f; add_cp(240); add_cp(540); add_cp(680);
+        int pd[] = {20, 150, 260, 360, 500, 610, 745, 1020};
+        for (int i = 0; i < 8; i++) add_pad(pd[i]);
+        int sp[] = {215, 275, 380, 530, 700};
+        for (int i = 0; i < 5; i++) add_spring(sp[i]);
+        add_dash(172, 130); add_dash(478, 135); add_dash(650, 100); add_dash(728, 108); add_dash(905, 130);
+        int sk[] = {450, 515, 625, 706, 960, 1040, 1055};
+        for (int i = 0; i < 7; i++) add_spike(sk[i]);
+        int w[] = {60, 140, 210, 270, 360, 450, 520, 620, 690, 760, 960, 1040};
+        for (int i = 0; i < 12; i++) add_enemy(w[i], 0);
+        int f[] = {90, 190, 300, 420, 560, 650, 800, 870, 990};
+        for (int i = 0; i < 9; i++) add_enemy(f[i], 1);
         rings_line(15, 1070, 10, 26);
-        rings_arc(256, 284, 160, 45); rings_arc(596, 620, 160, 45); rings_arc(756, 796, 150, 55);
+        rings_arc(166, 186, 160, 42); rings_arc(466, 490, 160, 45);
+        rings_arc(636, 664, 130, 45); rings_arc(716, 740, 130, 42);
     } else {
+        seg_zone(0, 206, 3); seg_zone(206, 370, 1); seg_zone(370, 600, 0); seg_zone(600, 800, 2); seg_zone(800, 1100, 3);
         seg_flat(0, 30, 190); seg_sine(30, 190, 190, 30, 80); seg_pit(190, 206);
         seg_flat(206, 260, 185); seg_ramp(260, 300, 185, 225); seg_flat(300, 340, 225);
         seg_pit(340, 370); seg_flat(370, 440, 200); seg_sine(440, 600, 200, 32, 80);
@@ -355,12 +394,12 @@ static void build_level(int a) {
         add_pad(15); add_pad(215); add_pad(320); add_pad(640); add_pad(810);
         add_spring(230); add_spring(660);
         add_dash(338, 150); add_dash(615, 140); add_dash(780, 115);
-        int s[] = {225, 400, 412, 650, 670, 880, 900, 960};
-        for (int i = 0; i < 8; i++) add_spike(s[i]);
-        int w[] = {70, 120, 235, 310, 410, 470, 540, 660, 840, 900, 980};
-        for (int i = 0; i < 11; i++) add_enemy(w[i], 0);
-        int f[] = {90, 180, 280, 450, 520, 570, 680, 850, 930, 1000};
-        for (int i = 0; i < 10; i++) add_enemy(f[i], 1);
+        int s2[] = {225, 400, 412, 650, 670, 880, 900, 960};
+        for (int i = 0; i < 8; i++) add_spike(s2[i]);
+        int w2[] = {70, 120, 235, 310, 410, 470, 540, 660, 840, 900, 980};
+        for (int i = 0; i < 11; i++) add_enemy(w2[i], 0);
+        int f2[] = {90, 180, 280, 450, 520, 570, 680, 850, 930, 1000};
+        for (int i = 0; i < 10; i++) add_enemy(f2[i], 1);
         rings_line(12, 1070, 9, 26);
         rings_arc(188, 208, 150, 40); rings_arc(338, 372, 165, 50);
         rings_arc(598, 627, 150, 50); rings_arc(758, 802, 120, 50);
@@ -402,7 +441,7 @@ static void start_act(int a) {
     act = a;
     build_level(a);
     reset_objects();
-    cpIndex = 0; meter = 0; frames = 0; kills = 0; ringsGot = 0; shake = 0;
+    cpIndex = 0; meter = 0; frames = 0; kills = 0; ringsGot = 0; shake = 0; curZone = -1; zoneT = 0;
     for (int i = 0; i < 6; i++) { trailX[i] = 0; trailY[i] = 0; }
     respawn();
     inv = 0;
@@ -461,6 +500,7 @@ static void update_play(u32 down, u32 held, circlePosition cp) {
     frames++;
     if (inv > 0) inv--;
     if (dashCD > 0) dashCD--;
+    { int zn = zone_at(px + 10.0f); if (zn != curZone) { curZone = zn; zoneT = 130; } if (zoneT > 0) zoneT--; }
     if (boostFlash > 0) boostFlash--;
     if (shake > 0) { shake *= 0.85f; if (shake < 0.3f) shake = 0; }
 
@@ -681,59 +721,148 @@ static void text_at(const char *s, float x, float y, float sc, u32 clr, bool cen
     C2D_DrawText(&t, C2D_WithColor, x, y, 0, sc, sc, clr);
 }
 
+static void draw_windmill(float wx, float base, float s) {
+    float th = 74.0f * s;
+    C2D_DrawTriangle(wx - 16 * s, base, pal.mill, wx + 16 * s, base, pal.mill, wx - 9 * s, base - th, pal.mill, 0);
+    C2D_DrawTriangle(wx + 16 * s, base, pal.mill, wx + 9 * s, base - th, pal.mill, wx - 9 * s, base - th, pal.mill, 0);
+    C2D_DrawTriangle(wx - 13 * s, base - th, pal.roof, wx + 13 * s, base - th, pal.roof, wx, base - th - 18 * s, pal.roof, 0);
+    C2D_DrawRectSolid(wx - 4 * s, base - 14 * s, 0, 8 * s, 14 * s, pal.roof);
+    float hyy = base - th + 2 * s;
+    for (int i = 0; i < 4; i++) {
+        float a = frames * 0.025f + i * TAU / 4.0f;
+        C2D_DrawLine(wx, hyy, pal.roof, wx + cosf(a) * 38.0f * s, hyy + sinf(a) * 38.0f * s, pal.roof, 4.0f * s + 1.0f, 0);
+    }
+    C2D_DrawCircleSolid(wx, hyy, 0, 5 * s, pal.mill);
+}
+
+static void draw_house(float x, float base, float w, float h, int k) {
+    C2D_DrawRectSolid(x, base - h, 0, w, h, pal.wall);
+    C2D_DrawRectSolid(x + w * 0.72f, base - h, 0, w * 0.28f, h, pal.wallSh);
+    C2D_DrawRectSolid(x + w * 0.2f, base - h - 22, 0, 8, 14, pal.wallSh);
+    C2D_DrawTriangle(x - 5, base - h, pal.roofT, x + w / 2, base - h - 22, pal.roofT, x + w / 2, base - h, pal.roofT, 0);
+    C2D_DrawTriangle(x + w / 2, base - h - 22, pal.roofD, x + w + 5, base - h, pal.roofD, x + w / 2, base - h, pal.roofD, 0);
+    int n = 2 + (k & 1);
+    for (int i = 0; i < n; i++) {
+        float wx = x + 8 + i * (w - 16) / n;
+        C2D_DrawRectSolid(wx, base - h + 16, 0, 8, 12, pal.winC);
+        C2D_DrawCircleSolid(wx + 4, base - h + 16, 0, 4, pal.winC);
+    }
+    C2D_DrawRectSolid(x + w / 2 - 6, base - 20, 0, 12, 20, pal.wood);
+    C2D_DrawCircleSolid(x + w / 2, base - 20, 0, 6, pal.wood);
+}
+
+static void draw_tower(float x, float base, float h) {
+    C2D_DrawRectSolid(x, base - h, 0, 26, h, pal.wall);
+    C2D_DrawRectSolid(x + 19, base - h, 0, 7, h, pal.wallSh);
+    C2D_DrawTriangle(x - 4, base - h, pal.roofT, x + 30, base - h, pal.roofD, x + 13, base - h - 26, pal.roofT, 0);
+    C2D_DrawRectSolid(x + 8, base - h + 10, 0, 10, 16, pal.winC);
+    C2D_DrawCircleSolid(x + 13, base - h + 10, 0, 5, pal.winC);
+}
+
+static void draw_aqueduct(float x, float base) {
+    C2D_DrawRectSolid(x, base - 90, 0, 121, 90, pal.stoneB);
+    C2D_DrawRectSolid(x + 70, base - 90, 0, 51, 90, pal.stoneJ);
+    C2D_DrawCircleSolid(x + 60, base - 36, 0, 34, pal.seaTop);
+    C2D_DrawRectSolid(x + 26, base - 36, 0, 68, 36, pal.seaTop);
+    C2D_DrawRectSolid(x - 2, base - 98, 0, 125, 9, pal.stoneA);
+}
+
+static void draw_cypress(float x, float base) {
+    u32 g1 = C2D_Color32(35, 105, 60, 255), g2 = C2D_Color32(50, 130, 70, 255);
+    C2D_DrawTriangle(x - 9, base, g1, x + 9, base, g1, x, base - 56, g2, 0);
+    C2D_DrawRectSolid(x - 1.5f, base - 4, 0, 3, 6, pal.wood);
+}
+
+static void draw_boat(float x, float y) {
+    u32 white = C2D_Color32(255, 255, 255, 255);
+    C2D_DrawTriangle(x, y, pal.wood, x + 32, y, pal.wood, x + 24, y + 7, pal.roofD, 0);
+    C2D_DrawTriangle(x + 4, y, pal.wood, x + 20, y + 7, pal.roofD, x + 24, y + 7, pal.roofD, 0);
+    C2D_DrawRectSolid(x + 15, y - 28, 0, 1.5f, 28, pal.wood);
+    C2D_DrawTriangle(x + 16, y - 28, white, x + 16, y - 2, white, x + 30, y - 2, C2D_Color32(225, 235, 250, 255), 0);
+    C2D_DrawTriangle(x + 14, y - 22, white, x + 14, y - 2, white, x + 3, y - 2, C2D_Color32(225, 235, 250, 255), 0);
+}
+
 static void draw_background(void) {
     C2D_DrawRectangle(-30, 0, 0, 460, SCREEN_H, pal.skyTop, pal.skyTop, pal.skyBot, pal.skyBot);
-    float hy = 178.0f - camy * 0.3f;
+    float hy = 150.0f - camy * 0.3f;
     // sol
     float sx = ((act == 1) ? 310.0f : 120.0f) + EO(-9.0f);
-    float sy = ((act == 1) ? 55.0f : hy - 35.0f) - camy * 0.05f;
+    float sy = ((act == 1) ? 55.0f : hy - 30.0f) - camy * 0.05f;
     C2D_DrawCircleSolid(sx, sy, 0, 40, col_a(pal.sun, 50));
     C2D_DrawCircleSolid(sx, sy, 0, 30, col_a(pal.sun, 110));
     C2D_DrawCircleSolid(sx, sy, 0, 21, pal.sun);
-    // montanhas distantes
+    // ilhas e montanhas distantes
     int k0 = (int)floorf(camx * 0.1f / 220.0f);
     for (int j = -1; j < 3; j++) {
         int k = k0 + j;
         float bx = k * 220.0f - camx * 0.1f + EO(-7.0f);
-        float h = 55.0f + (float)(hashi(k) % 45);
-        C2D_DrawTriangle(bx, hy + 10, pal.mount, bx + 120, hy + 10 - h, pal.mount, bx + 240, hy + 10, pal.mount, 0);
+        float h = 40.0f + (float)(hashi(k) % 40);
+        C2D_DrawTriangle(bx, hy + 8, pal.mount, bx + 120, hy + 8 - h, pal.mount, bx + 240, hy + 8, pal.mount, 0);
     }
     // nuvens
     int c0 = (int)floorf(camx * 0.22f / 190.0f);
     for (int j = -1; j < 4; j++) {
         int k = c0 + j;
         float cx = k * 190.0f + (float)(hashi(k + 77) % 60) - camx * 0.22f + EO(-5.0f);
-        float cy = 22.0f + (float)(hashi(k + 5) % 70) - camy * 0.05f;
+        float cy = 18.0f + (float)(hashi(k + 5) % 60) - camy * 0.05f;
         C2D_DrawCircleSolid(cx, cy, 0, 14, pal.cloud);
         C2D_DrawCircleSolid(cx + 16, cy - 5, 0, 17, pal.cloud);
         C2D_DrawCircleSolid(cx + 34, cy, 0, 13, pal.cloud);
         C2D_DrawRectSolid(cx, cy, 0, 34, 13, pal.cloud);
     }
-    // moinhos de vento
-    int w0 = (int)floorf(camx * 0.38f / 560.0f);
-    for (int j = -1; j < 3; j++) {
-        int k = w0 + j;
-        float wx = k * 560.0f + 300.0f - camx * 0.38f + EO(-4.0f);
-        float base = hy + 34.0f;
-        C2D_DrawTriangle(wx - 16, base, pal.mill, wx + 16, base, pal.mill, wx - 9, base - 74, pal.mill, 0);
-        C2D_DrawTriangle(wx + 16, base, pal.mill, wx + 9, base - 74, pal.mill, wx - 9, base - 74, pal.mill, 0);
-        C2D_DrawTriangle(wx - 13, base - 74, pal.roof, wx + 13, base - 74, pal.roof, wx, base - 92, pal.roof, 0);
-        C2D_DrawRectSolid(wx - 4, base - 14, 0, 8, 14, pal.roof);
-        float hx = wx, hyy = base - 72.0f;
-        for (int i = 0; i < 4; i++) {
-            float a = frames * 0.025f + i * TAU / 4.0f;
-            C2D_DrawLine(hx, hyy, pal.roof, hx + cosf(a) * 38.0f, hyy + sinf(a) * 38.0f, pal.roof, 5.0f, 0);
-        }
-        C2D_DrawCircleSolid(hx, hyy, 0, 5, pal.mill);
+    // mar
+    C2D_DrawRectangle(-30, hy, 0, 460, 56, pal.seaTop, pal.seaTop, pal.seaBot, pal.seaBot);
+    C2D_DrawRectSolid(-30, hy + 55, 0, 460, 300, pal.seaBot);
+    for (int i = 0; i < 14; i++) {
+        float bx = fmodf(i * 53.0f - camx * 0.12f, 440.0f);
+        if (bx < 0) bx += 440.0f;
+        u8 al = (u8)(150.0f + 90.0f * sinf(frames * 0.08f + i));
+        C2D_DrawRectSolid(bx - 20 + EO(-6.0f), hy + 6 + (float)((i * 13) % 40), 0, 8.0f + (i % 3) * 4, 1.5f, C2D_Color32(255, 255, 255, al));
     }
-    // colinas proximas
-    C2D_DrawRectSolid(-30, hy + 45.0f, 0, 460, 300, pal.hill);
-    int h0 = (int)floorf(camx * 0.55f / 170.0f);
-    for (int j = -1; j < 4; j++) {
-        int k = h0 + j;
-        float hx = k * 170.0f + (float)(hashi(k) % 40) - camx * 0.55f + EO(-2.5f);
-        float r = 70.0f + (float)(hashi(k + 9) % 40);
-        C2D_DrawCircleSolid(hx, hy + 62.0f, 0, r, pal.hill);
+    // barcos (costa)
+    int b0 = (int)floorf(camx * 0.25f / 300.0f);
+    for (int j = -1; j < 3; j++) {
+        int k = b0 + j;
+        float L = k * 300.0f + 60.0f + (float)(hashi(k + 3) % 120);
+        if (zone_at((L - 200.0f) / 0.25f) != 0) continue;
+        draw_boat(L - camx * 0.25f + EO(-5.0f), hy + 24.0f + sinf(frames * 0.05f + k) * 1.5f);
+    }
+    // cidade / aqueduto / moinhos (camada do meio)
+    int t0 = (int)floorf(camx * 0.4f / 120.0f);
+    for (int j = -1; j < 5; j++) {
+        int k = t0 + j;
+        float L = k * 120.0f;
+        int z = zone_at((L - 200.0f) / 0.4f);
+        float base = hy + 46.0f;
+        float x = L - camx * 0.4f + EO(-4.0f);
+        unsigned hh = hashi(k);
+        if (z == 1) {
+            if (k % 5 == 0) draw_tower(x + 40, base, 90.0f + (float)(hh % 20));
+            else draw_house(x + (float)(hh % 18), base, 64.0f + (float)(hh % 34), 52.0f + (float)(hh % 34), k);
+        } else if (z == 2) {
+            draw_aqueduct(x, base);
+        } else if (z == 3) {
+            if (hh % 3 == 0) draw_windmill(x + 50, base, 1.0f);
+            else draw_cypress(x + 40, base);
+        } else if (k % 7 == 0) {
+            draw_windmill(x + 50, base, 0.9f);
+        }
+    }
+    // camada proxima
+    int n0 = (int)floorf(camx * 0.55f / 150.0f);
+    for (int j = -1; j < 5; j++) {
+        int k = n0 + j;
+        float L = k * 150.0f + (float)(hashi(k) % 30);
+        int z = zone_at((L - 200.0f) / 0.55f);
+        float x = L - camx * 0.55f + EO(-2.5f);
+        if (z == 3) C2D_DrawCircleSolid(x + 70, hy + 78.0f, 0, 70.0f + (float)(hashi(k + 9) % 35), pal.hill);
+        else if (z == 0) C2D_DrawCircleSolid(x + 60, hy + 92.0f, 0, 52.0f + (float)(hashi(k + 9) % 20), pal.sandB);
+        else if (z == 1) {
+            C2D_DrawRectSolid(x, hy + 22, 0, 120, 30, pal.stoneB);
+            C2D_DrawRectSolid(x - 3, hy + 18, 0, 126, 6, pal.stoneA);
+            C2D_DrawCircleSolid(x + 20, hy + 19, 0, 9, C2D_Color32(60, 160, 80, 255));
+            C2D_DrawCircleSolid(x + 98, hy + 19, 0, 8, C2D_Color32(70, 170, 85, 255));
+        }
     }
 }
 
@@ -747,6 +876,63 @@ static void draw_palm(float x, float gy) {
         float a = -3.14159f + i * 3.14159f / 4.0f;
         float ex = tx + cosf(a) * 26.0f, ey = ty + sinf(a) * 10.0f + 12.0f;
         C2D_DrawTriangle(tx, ty - 3, leaf, tx, ty + 3, leaf, ex, ey, leaf, 0);
+    }
+}
+
+static void draw_olive(float x, float gy) {
+    u32 leaf = (act == 1) ? C2D_Color32(110, 155, 85, 255) : C2D_Color32(95, 110, 70, 255);
+    C2D_DrawLine(x, gy + 2, pal.wood, x + 2, gy - 20, pal.wood, 4.0f, 0);
+    C2D_DrawCircleSolid(x + 2, gy - 27, 0, 11, leaf);
+    C2D_DrawCircleSolid(x - 7, gy - 20, 0, 8, leaf);
+    C2D_DrawCircleSolid(x + 11, gy - 20, 0, 8, leaf);
+}
+static void draw_lamp(float x, float gy) {
+    u32 iron = C2D_Color32(40, 40, 55, 255);
+    C2D_DrawRectSolid(x + 3, gy - 46, 0, 2.5f, 48, iron);
+    C2D_DrawRectSolid(x - 1, gy - 56, 0, 10, 10, C2D_Color32(255, 225, 130, 255));
+    C2D_DrawCircleSolid(x + 4, gy - 51, 0, 13, col_a(C2D_Color32(255, 225, 130, 255), (act == 1) ? 40 : 90));
+}
+static void draw_barrel(float x, float gy) {
+    C2D_DrawRectSolid(x, gy - 14, 0, 13, 15, pal.wood);
+    C2D_DrawRectSolid(x, gy - 11, 0, 13, 1.5f, C2D_Color32(60, 40, 25, 255));
+    C2D_DrawRectSolid(x, gy - 4, 0, 13, 1.5f, C2D_Color32(60, 40, 25, 255));
+}
+static void draw_pot(float x, float gy) {
+    C2D_DrawTriangle(x, gy - 12, pal.roofT, x + 11, gy - 12, pal.roofT, x + 3, gy + 1, pal.roofD, 0);
+    C2D_DrawTriangle(x + 11, gy - 12, pal.roofT, x + 8, gy + 1, pal.roofD, x + 3, gy + 1, pal.roofD, 0);
+    C2D_DrawCircleSolid(x + 5, gy - 16, 0, 6, C2D_Color32(60, 160, 80, 255));
+    C2D_DrawCircleSolid(x + 7, gy - 19, 0, 2.2f, pal.flower);
+}
+
+static void draw_ground_col(int c, float sx, float gy, int z) {
+    bool alt = ((c / 3) & 1) != 0;
+    float h = SCREEN_H - (gy + 5.0f);
+    if (z == 0) {
+        C2D_DrawRectSolid(sx, gy, 0, COLW + 1, 4, alt ? pal.sandA : pal.sandB);
+        if (h > 0) C2D_DrawRectangle(sx, gy + 4, 0, COLW + 1, h + 1, pal.sandB, pal.sandB, pal.sandBot, pal.sandBot);
+    } else if (z == 1) {
+        C2D_DrawRectSolid(sx, gy, 0, COLW + 1, 5, alt ? pal.stoneA : pal.stoneB);
+        if (h > 0) {
+            C2D_DrawRectangle(sx, gy + 5, 0, COLW + 1, h, pal.stoneB, pal.stoneB, pal.stoneBot, pal.stoneBot);
+            C2D_DrawRectSolid(sx, gy + 13, 0, COLW + 1, 1, pal.stoneJ);
+            C2D_DrawRectSolid(sx, gy + 25, 0, COLW + 1, 1, pal.stoneJ);
+            C2D_DrawRectSolid(sx + ((c & 1) ? 0.0f : 4.0f), gy + 5, 0, 1, 8, pal.stoneJ);
+            C2D_DrawRectSolid(sx + ((c & 1) ? 4.0f : 0.0f), gy + 14, 0, 1, 11, pal.stoneJ);
+        }
+    } else if (z == 2) {
+        float by = gy + 16.0f;
+        if (by < SCREEN_H) {
+            C2D_DrawRectangle(sx, by, 0, COLW + 1, SCREEN_H - by, col_a(pal.seaTop, 190), col_a(pal.seaTop, 190), pal.seaBot, pal.seaBot);
+            if ((c % 6) < 2) C2D_DrawRectangle(sx, by, 0, COLW + 1, SCREEN_H - by, pal.stoneB, pal.stoneB, pal.stoneBot, pal.stoneBot);
+        }
+        C2D_DrawRectSolid(sx, gy, 0, COLW + 1, 4, pal.stoneA);
+        C2D_DrawRectSolid(sx, gy + 4, 0, COLW + 1, 12, pal.stoneB);
+        C2D_DrawRectSolid(sx, gy + 10, 0, COLW + 1, 1, pal.stoneJ);
+        if ((c & 3) == 0) C2D_DrawRectSolid(sx, gy + 4, 0, 1, 6, pal.stoneJ);
+    } else {
+        C2D_DrawRectSolid(sx, gy, 0, COLW + 1, 5, alt ? pal.grass : pal.grassHi);
+        if (h > 0) C2D_DrawRectangle(sx, gy + 5, 0, COLW + 1, h, alt ? pal.dirtA : pal.dirtB,
+                                     alt ? pal.dirtA : pal.dirtB, pal.dirtBot, pal.dirtBot);
     }
 }
 
@@ -812,9 +998,19 @@ static void draw_world(bool actors) {
     int last = first + 54;
     if (last > NCOL - 1) last = NCOL - 1;
 
-    // palmeiras (atras do chao)
+    // decoracao (atras do chao)
     for (int c = first; c <= last; c++) {
-        if (hashi(c) % 41 == 0 && gtop[c] < PIT) draw_palm(X(c * COLW, -1.0f), Y(gtop[c]));
+        if (gtop[c] >= PIT) continue;
+        int z = gzone[c];
+        unsigned hh = hashi(c);
+        float dxp = X(c * COLW, -1.0f), dyp = Y(gtop[c]);
+        if (z == 0 && hh % 41 == 0) draw_palm(dxp, dyp);
+        else if (z == 3 && hh % 47 == 0) draw_olive(dxp, dyp);
+        else if (z == 1) {
+            if (hh % 29 == 0) draw_lamp(dxp, dyp);
+            else if (hh % 17 == 3) draw_barrel(dxp, dyp);
+            else if (hh % 19 == 5) draw_pot(dxp, dyp);
+        }
     }
     // chao
     for (int c = first; c <= last; c++) {
@@ -828,15 +1024,13 @@ static void draw_world(bool actors) {
         }
         float gy = Y(g);
         if (gy > SCREEN_H) continue;
-        bool alt = ((c / 4) & 1) != 0;
-        C2D_DrawRectSolid(sx, gy, 0, COLW + 1, 5, alt ? pal.grass : pal.grassHi);
-        float h = SCREEN_H - (gy + 5.0f);
-        if (h > 0) C2D_DrawRectangle(sx, gy + 5, 0, COLW + 1, h, alt ? pal.dirtA : pal.dirtB,
-                                     alt ? pal.dirtA : pal.dirtB, pal.dirtBot, pal.dirtBot);
-        if (hashi(c) % 7 == 0) C2D_DrawCircleSolid(sx + 4, gy - 2, 0, 2, pal.flower);
+        draw_ground_col(c, sx, gy, gzone[c]);
+        if (gzone[c] == 3 && hashi(c) % 7 == 0) C2D_DrawCircleSolid(sx + 4, gy - 2, 0, 2, pal.flower);
     }
-    // meta
+    // meta: moinho gigante + bandeira
     {
+        float wx = X(GOAL_X + 90.0f, 0), wb = Y(ground_at(GOAL_X) + 6.0f);
+        if (wx > -90 && wx < SCREEN_W + 90) draw_windmill(wx, wb, 1.7f);
         float gx = X(GOAL_X, 0), gy = Y(ground_at(GOAL_X));
         if (gx > -40 && gx < SCREEN_W + 40) {
             C2D_DrawRectSolid(gx, gy - 64, 0, 5, 64, C2D_Color32(235, 235, 235, 255));
@@ -858,9 +1052,19 @@ static void draw_world(bool actors) {
     for (int i = 0; i < nSpr; i++) {
         float sx = X(springC[i] * COLW + 4, 0), sy = Y(ground_at(springC[i] * COLW + 4));
         if (sx < -30 || sx > SCREEN_W + 30) continue;
-        C2D_DrawRectSolid(sx - 9, sy - 4, 0, 18, 4, C2D_Color32(120, 120, 130, 255));
-        C2D_DrawRectSolid(sx - 7, sy - 8, 0, 14, 4, C2D_Color32(220, 40, 40, 255));
-        C2D_DrawRectSolid(sx - 9, sy - 12, 0, 18, 4, C2D_Color32(250, 235, 70, 255));
+        if (zone_at(springC[i] * COLW) == 1) {
+            // toldo de feira que serve de mola
+            C2D_DrawRectSolid(sx - 11, sy - 12, 0, 2, 12, pal.wood);
+            C2D_DrawRectSolid(sx + 9, sy - 12, 0, 2, 12, pal.wood);
+            for (int k = 0; k < 6; k++)
+                C2D_DrawRectSolid(sx - 12 + k * 4.0f, sy - 17, 0, 4, 6, (k & 1) ? C2D_Color32(250, 250, 250, 255) : C2D_Color32(215, 50, 50, 255));
+            for (int k = 0; k < 6; k++)
+                C2D_DrawCircleSolid(sx - 10 + k * 4.0f, sy - 11, 0, 2.2f, (k & 1) ? C2D_Color32(250, 250, 250, 255) : C2D_Color32(215, 50, 50, 255));
+        } else {
+            C2D_DrawRectSolid(sx - 9, sy - 4, 0, 18, 4, C2D_Color32(120, 120, 130, 255));
+            C2D_DrawRectSolid(sx - 7, sy - 8, 0, 14, 4, C2D_Color32(220, 40, 40, 255));
+            C2D_DrawRectSolid(sx - 9, sy - 12, 0, 18, 4, C2D_Color32(250, 235, 70, 255));
+        }
     }
     for (int i = 0; i < nDash; i++) {
         float dx = X(dashX[i], 0), dy = Y(dashY[i]);
@@ -979,6 +1183,11 @@ static void draw_hud(void) {
         text_at(buf, 200, 70, 1.1f, C2D_Color32(255, 255, 255, a), true);
         text_at(act == 1 ? "Ilha dos Moinhos" : "Entardecer em Chamas", 200, 112, 0.7f, C2D_Color32(255, 240, 160, a), true);
     }
+    if (state == ST_PLAY && frames >= 150 && zoneT > 0 && curZone >= 0) {
+        static const char *zn[4] = {"Costa", "Vila", "Aqueduto", "Colina dos Moinhos"};
+        int za = zoneT > 90 ? 255 : zoneT * 255 / 90;
+        text_at(zn[curZone], 200, 34, 0.7f, C2D_Color32(255, 255, 255, (u8)za), true);
+    }
 }
 
 static void draw_overlay(void) {
@@ -1040,7 +1249,7 @@ static void draw_bottom(C3D_RenderTarget *t) {
     C2D_TextBufClear(tbuf);
     u32 white = C2D_Color32(255, 255, 255, 255), cyan = C2D_Color32(150, 230, 255, 255);
     if (state == ST_TITLE) {
-        text_at("SONIC DEMAKE v2", 160, 20, 0.8f, cyan, true);
+        text_at("SONIC DEMAKE v3", 160, 20, 0.8f, cyan, true);
         text_at("2 atos | rank | boost | homing | stomp", 160, 60, 0.5f, white, true);
         text_at("Efeito 3D: use o controle deslizante", 160, 85, 0.5f, white, true);
         text_at("Som precisa do dspfirm.cdc no cartao SD", 160, 110, 0.45f, C2D_Color32(200, 200, 200, 255), true);
